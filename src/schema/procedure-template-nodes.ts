@@ -1,5 +1,6 @@
 import {
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -105,6 +106,54 @@ export const procedureTemplateNodes = pgTable(
       () => procedureTemplates.id,
       { onDelete: "restrict" }
     ),
+    /**
+     * 2026-11-22 — 이 노드가 가리키는 **사내 서류 한 자리**. 「수리 관련」 공유폴더
+     * (`REPAIR_DOCS_ARCHIVE_DIR`) 기준 **상대 경로**다.
+     *
+     * 🔴 **파일을 받아 두지 않고 자리만 적는다.** 제품 모델 관리의
+     * `product_model_share_docs` 와 같은 생각이고(올려 두면 같은 파일이 노드 수만큼
+     * 복사되고, 사내에서 원본을 고쳐도 앱에 담긴 사본은 그대로 남는다), 담기는 값의
+     * 뜻도 그 표의 `relative_path` 와 **같다** — 아래 CHECK 가 그 표에서 글자 그대로
+     * 베껴 온 것인 까닭이다.
+     *
+     * ── 왜 `relative_path` 가 아니라 `share_doc_relative_path` 인가 ──────────
+     * 이 표에는 자리를 가리키는 칸이 이미 셋 있다(source_worksheet ·
+     * source_shape_id · source_cell_range — 원본 워크북의 어디서 왔는가). 거기에
+     * 맨 `relative_path` 를 더하면 **무엇의 상대 경로인지**가 칸 이름에서 안 읽힌다.
+     * 앞의 `share_doc_` 은 제품 모델 쪽 두 표(`*_share_docs`)와 같은 것임을 가리킨다.
+     *
+     * 🔴 **기준 루트는 행에 담지 않는다.** 루트 설정은 **쌍**이고 값이 서로 다르다 —
+     * `REPAIR_DOCS_ARCHIVE_DIR`(서버가 읽을 경로, 운영에서는 컨테이너 안 경로)과
+     * `REPAIR_DOCS_ARCHIVE_UNC_ROOT`(사람 PC 탐색기가 보는 UNC, 폴더 열기 도우미의
+     * 설치본에만 심긴다). 까닭은 `src/lib/storage/repair-docs-archive.ts` 머리말에
+     * 있다. 행마다 루트를 담으면 둘 중 어느 쪽을 담았는지 알 수 없게 되고, 루트가
+     * 바뀌는 날 모든 행을 고쳐야 한다.
+     *
+     * 🔵 **NULL 이 기본이다** — 아무것도 안 가리킨 노드가 보통이고, 지금 있는 행은
+     * 한 행도 안 바뀐다. 빈 문자열은 들어오면 안 된다(NULL 과 `""` 가 같은 뜻인 칸은
+     * 읽는 자리마다 다르게 풀린다). 아래 CHECK 의 「길이 1 이상」이 그것을 막는다.
+     *
+     * 🔴 **노드당 하나 · 파일만**(사용자 결정 2026-11-22). 여럿이면 표를 따로 만들어야
+     * 했고, 폴더까지 담으면 제품 모델 쪽처럼 `entry_kind`(FILE · FOLDER) 한 칸이 더
+     * 필요했다. 둘 다 안 하기로 정해서 **칸 하나**로 끝난다. 🔵 그 결정이 뒤집히는
+     * 날은 이 칸을 표로 옮겨 심어야 하고, 그때 본보기는 제품 모델 쪽 표 둘이다.
+     *
+     * 🔴 **들어온 글자 그대로 담는다**(다듬어 담지 않는다). 공유폴더의 실제 이름에는
+     * 공백이 두 칸인 폴더도 있고, 그 이름으로 이어야 열린다 — 다듬은 이름으로 이으면
+     * 없는 파일이 된다(`domain/share-folder-naming.ts` 머리말: 「비교할 때만 다듬고,
+     * 경로를 이을 때는 디스크의 실제 이름을 쓴다」).
+     *
+     * 🔴 **노드 종류를 가리지 않는다.** DOCUMENT_REFERENCE 만 갖게 CHECK 로 묶지
+     * 않았다 — 쓰는 분이 「노드에」라고만 정했고(검사 노드에 체크시트 양식을 다는
+     * 쓰임이 바로 나온다), enum 값을 상수로 적은 CHECK 는 **바로 위
+     * next_procedure_template_id 칸 주석**이 적어 둔 그 전례에 걸린다(상수를
+     * 끼워 넣으면 drizzle 이 바인딩 자리로 굽는다).
+     *
+     * 🔴 **이번 조각은 칸까지다.** 고르기 창 · 서버 액션 · 여는 단추는 다음 조각이다.
+     * 지금 이 칸을 쓰는 코드는 **판 복제 한 줄뿐**이다(mutations/procedure-templates.ts
+     * 의 createNewDraftVersion — 개정해도 가리킴이 안 사라지게).
+     */
+    shareDocRelativePath: text("share_doc_relative_path"),
     positionX: doublePrecision("position_x").notNull().default(0),
     positionY: doublePrecision("position_y").notNull().default(0),
     // Phase 4A editor — 사용자 배치 (user layout) override, entirely separate
@@ -142,5 +191,44 @@ export const procedureTemplateNodes = pgTable(
     index("procedure_template_nodes_next_template_idx")
       .on(table.nextProcedureTemplateId)
       .where(sql`${table.nextProcedureTemplateId} IS NOT NULL`),
+    /**
+     * 🔴 가리킨 자리의 **모양**. `product_model_share_docs_relative_path_shape` 에서
+     * **글자 그대로 베껴 온 식**이고, 앞에 `IS NULL OR` 한 겹만 더 있다(저쪽은 NOT NULL
+     * 칸이고 이쪽은 안 가리킨 노드가 기본이다). 🔴 **세 벌이 같은 식이어야 한다** —
+     * 제품 모델 표 · 여기 · repair_case_flowchart_nodes. 한 곳을 고치는 날 나머지 둘을
+     * 함께 본다(지킴이 시험: `src/lib/db/schema/flowchart-node-share-doc-path-shape.test.ts`).
+     *
+     * 일곱 줄이 각각 막는 것:
+     *   · `IS NULL OR` — 안 가리킨 노드. 이 칸의 기본이다.
+     *   · 길이 1..400 — 빈 값과 터무니없는 값. (실제 한도는 OS 가 정한다 — 윈도우
+     *     탐색기의 260 자는 루트까지 합한 길이라 DB 가 대신 셀 수 없다.)
+     *   · `= btrim(…)` — 앞뒤 공백. 눈에 안 보이는 차이로 두 줄이 생기는 것을 막는다.
+     *   · `strpos(…, chr(92)) = 0` — **역슬래시 금지.** 윈도우 경로나 UNC
+     *     (`\\192.168.0.222\…`)를 그대로 붙여 넣은 값이 여기서 걸린다. 글자를
+     *     `chr(92)` 로 적은 것은 일부러다 — 역슬래시는 TS → SQL 로 가는 동안 겹수가
+     *     조용히 바뀐다.
+     *   · `!~ '[|<>"?*:]'` — 윈도우가 이름에 허용하지 않는 글자. `:` 가 걸리므로
+     *     `C:/…` 같은 절대 경로도 여기서 막힌다.
+     *   · `!~ '[[:cntrl:]]'` — 제어문자(줄바꿈 · 탭 · 방향 뒤집기).
+     *   · `!~ '(^/)|(/$)|(//)'` — 앞뒤 슬래시와 빈 마디.
+     *   · `!~ '(^|/)[.]{1,2}(/|$)'` — `.` · `..` 마디. **루트를 거슬러 오르는 값이
+     *     표에 들어오지 않는다.** 점으로 시작하는 이름(`.hidden`)은 그대로 통과한다.
+     *
+     * 🔵 인덱스는 두지 않는다 — 이 칸은 **노드를 읽으면 따라오는 값**이지 조회 조건이
+     * 아니다(「이 파일을 가리키는 노드가 있는가」를 묻는 자리가 아직 없다). 생기는 날
+     * 그 조회를 보고 넣는다.
+     */
+    check(
+      "procedure_template_nodes_share_doc_relative_path_shape",
+      sql`${table.shareDocRelativePath} IS NULL OR (
+        char_length(${table.shareDocRelativePath}) BETWEEN 1 AND 400
+        AND ${table.shareDocRelativePath} = btrim(${table.shareDocRelativePath})
+        AND strpos(${table.shareDocRelativePath}, chr(92)) = 0
+        AND ${table.shareDocRelativePath} !~ '[|<>"?*:]'
+        AND ${table.shareDocRelativePath} !~ '[[:cntrl:]]'
+        AND ${table.shareDocRelativePath} !~ '(^/)|(/$)|(//)'
+        AND ${table.shareDocRelativePath} !~ '(^|/)[.]{1,2}(/|$)'
+      )`
+    ),
   ]
 );
