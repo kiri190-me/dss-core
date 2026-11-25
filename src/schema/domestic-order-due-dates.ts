@@ -158,6 +158,33 @@ export const domesticOrderDueDates = pgTable(
      * 사람」이라 언제나 계정이다.
      */
     completedBy: uuid("completed_by").references(() => users.id, { onDelete: "restrict" }),
+    /**
+     * 🔴 **이 회차의 납기요청일을 [납기일 확정]한 시각**(2026-11-25). NULL 이면 아직
+     * 확정 전이다.
+     *
+     * 🔵 바로 위 `completed_at` 과 **뜻이 다르다.** 저쪽은 「이 회차를 끝냈다」이고
+     * 이쪽은 「이 날짜가 더 이상 안 바뀐다」이다. 확정한 뒤에도 회차는 한참 남아
+     * 있을 수 있고, 끝난 회차를 뒤늦게 확정할 일은 없다 — 둘은 서로를 함의하지
+     * 않으므로 한쪽으로 다른 쪽을 판정하면 안 된다.
+     *
+     * 🔴 **이 칸이 차면 「납기 임박」 알림의 종이 울리지 않는다**(사용자 결정
+     * 2026-11-25). 끄는 것은 **종뿐이고** 배지와 붉은 날짜는 그대로다 — 날짜가
+     * 다가온다는 사실 자체는 변하지 않기 때문이다. 「납기 지연」도 그대로 뜬다.
+     *
+     * 🔴 **회차 행은 칸 하나만 고쳐도 통째로 지워지고 다시 들어온다**
+     * (mutations/domestic-orders.ts 의 replaceDueDates). 이 두 칸을 되얹지 않으면
+     * 사람이 그 줄의 다른 칸을 고친 순간 확정이 **조용히 풀린다** — 오류도 로그도
+     * 남지 않고, 며칠 뒤 종이 다시 울리는 것으로만 드러난다.
+     */
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    /**
+     * 그 회차의 납기일을 확정한 사람. 🔴 바로 위 `completed_by` 와 **같은 모양**이다 —
+     * users FK · ON DELETE RESTRICT(기록이 조용히 뭉개지지 않게).
+     *
+     * 🔵 `delivered_by`(시트 그대로의 글자)와 다른 종류의 칸이다 — 이쪽은 「이
+     * 시스템에서 단추를 누른 사람」이라 언제나 계정이다.
+     */
+    confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "restrict" }),
     /** 사람이 정한 차례. 파일 헤더의 'display_order 는 사람이 정한 차례다'. */
     displayOrder: integer("display_order"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -175,6 +202,13 @@ export const domesticOrderDueDates = pgTable(
     check(
       "domestic_order_due_dates_completed_columns_together",
       sql`(completed_at IS NULL AND completed_by IS NULL) OR (completed_at IS NOT NULL AND completed_by IS NOT NULL)`
+    ),
+    // 🔴 확정 두 칸도 **언제나 함께 움직인다** — 바로 위 완료 두 칸과 같은 까닭이다.
+    // 한쪽만 남으면 「확정한 시각은 없는데 확정한 사람은 있는」 행이 생기고, 그때 그
+    // 회차가 확정인지 아닌지 답할 방법이 없다 — 판정은 confirmed_at 하나로만 한다.
+    check(
+      "domestic_order_due_dates_confirmed_columns_together",
+      sql`(confirmed_at IS NULL AND confirmed_by IS NULL) OR (confirmed_at IS NOT NULL AND confirmed_by IS NOT NULL)`
     ),
   ]
 );
