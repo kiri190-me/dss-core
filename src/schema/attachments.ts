@@ -159,6 +159,24 @@ export const attachmentCategoryEnum = pgEnum("attachment_category", [
   // **우리가 만들어 고객에게 보내는** 문서이고, 이쪽은 수리를 맡기며 **고객이
   // 보내오는** 문서다. 코드가 닮아서 한쪽을 다른 쪽으로 고치기 쉽다 — 둘 다 남는다.
   "REPAIR_REQUEST",
+  // DATA(2026-11-26 사용자: "분류에 DATA 도 추가") — 측정 자료처럼 그 건에서 나온
+  // 날것의 자료를 넣는 자리다. 기타 **앞**이고 `ADD VALUE ... BEFORE 'OTHER'` 로
+  // 더해진다(0134) — 0097(SCREENSHOT) · 0099(견적서 두 칸) · 0106(모델 기본 자료
+  // 셋) · 0109(통문증) · 0118(수리 의뢰서)과 같은 방식이고, 지우고 다시 만드는
+  // 일이 없다.
+  //
+  // 🔴 **이름표가 영문 `DATA` 인 것은 실수가 아니다.** 다른 분류는 모두 한글인데
+  // 이것만 영문인 까닭은, 연락서 폴더 안에 이미 있는 **`DATA` 하위 폴더와 글자가
+  // 같아야** 하기 때문이다(A/S 쪽 domain/contact-folder-naming.ts 의
+  // CONTACT_FOLDER_DATA_FOLDER_NAME). 분류 폴더 이름은 **사람이 보는 이름표**를
+  // 그대로 쓰므로(contactFolderCategoryFolderName), 이 분류로 올린 파일은
+  // [DATA에 저장] 단추가 쓰는 그 폴더에 들어간다. 한글로 옮기면 폴더가 둘로 갈라진다.
+  //
+  // 주인은 **접수 건 하나뿐이다**(domain/attachment-category.ts 의
+  // REPAIR_CASE_ONLY_CATEGORIES — PASS_SLIP · REPAIR_REQUEST 와 같은 자리다).
+  // `DATA` 폴더는 그 건의 연락서 폴더 안에만 있는 자리라, 제품 모델 · 종류
+  // 서류함 · 견적서에는 가리킬 폴더가 없다.
+  "DATA",
   "OTHER",
 ]);
 
