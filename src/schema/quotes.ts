@@ -239,8 +239,37 @@ export const quotes = pgTable(
      * 전의 옛 견적서, 장비 종류를 아직 안 고른 새 견적서도 조사 줄이 0개이고, 그
      * 장들은 양식의 표준 목록이 나가야 한다. 옛 견적서는 전부 false 라 문서가 그대로다
      * (판정은 domain/quote-work-scope-suppression.ts 의 isInvestigationScopeEmptied).
+     *
+     * 🔴 **2026-12-10 부터 이 칸이 빼는 금액은 「인수 검사」 몫이다.** 그날 「조사」가
+     * 인수·출하 둘로 갈라졌고, 출하 쪽은 아래 outgoing_inspection_excluded 가 맡는다.
+     * **문서 쪽 뜻은 한 글자도 안 바뀌었다** — 켜면 여전히 「① 조사작업」 구역이
+     * 통째로 빠진다(양식의 그 구역 이름이 제너레이터에서는 원래 「인수 조사」다).
      */
     investigationExcluded: boolean("investigation_excluded").notNull().default(false),
+
+    /**
+     * ── 출하 검사를 빼고 청구하는가 (2026-12-10 사용자 결정) ───────────
+     * 2026-12-10 에 「조사」 몫이 **인수 검사 · 출하 검사** 둘로 갈라졌다
+     * (schema/repair-labor.ts 의 repair_labor_scope). 위 investigation_excluded 가
+     * 인수 검사 쪽을 맡고, 이 칸이 출하 검사 쪽을 맡는다.
+     *
+     * 🔴 **문서는 이 칸을 보지 않는다 — 금액만 빠진다.** 성격이 바로 아래
+     * document_excluded 와 같다: 견적서 양식의 구역은 `1) 조사 2) 수리 3) 통전`
+     * 셋뿐이라 출하 검사가 따로 적히는 자리가 없다. 위 investigation_excluded 가
+     * 문서에서 「① 조사작업」을 통째로 빼는 것과 **다르다** — 양식에 구역을 더하는
+     * 것은 엑셀 양식 파일을 고치는 별도의 일이다.
+     *
+     * 🔴 **뺀 금액을 남기는 칸은 없다.** 통전에만 labor_power_test_deduction 이
+     * 짝으로 있고 조사·서류·출하에는 없다(domain/quote-labor-cost.ts 머리말).
+     * 뺀 사실은 이 칸이 말하고, 청구한 금액은 사람이 적용한 work_cost 그대로다.
+     *
+     * 옛 견적서는 전부 false 로 시작하지만, **그 판의 마이그레이션이
+     * `investigation_excluded = true` 인 장만 함께 켠다** — 그때의 체크는
+     * 「조사 전부를 뺀다」는 뜻이었으므로 갈라진 뒤에도 같은 금액이 되어야 한다.
+     */
+    outgoingInspectionExcluded: boolean("outgoing_inspection_excluded")
+      .notNull()
+      .default(false),
 
     /**
      * ── 서류작업을 빼고 청구하는가 (2026-09-16 사용자 결정) ────────────
