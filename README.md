@@ -51,6 +51,7 @@ src/
       part-price-field.ts    단가를 입력 칸의 글자로 (순수 함수)
     quotes/
       quote-list-rows.ts     목록 한 줄의 모양(타입) · 종류 이름표 · 금액 곁말
+      quote-list-search.ts   검색 칸이 훑는 칸 셋 (순수 함수 — 브라우저 없이 잰다)
       QuoteListScreen.tsx    견적서 목록 화면 한 벌
 ```
 

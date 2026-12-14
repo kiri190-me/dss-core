@@ -19,6 +19,7 @@ import {
   type DeletedQuoteRow,
   type QuoteListItem,
 } from "./quote-list-rows";
+import { filterQuoteListRows } from "./quote-list-search";
 
 /**
  * ============================================================================
@@ -93,11 +94,16 @@ import {
  * 가진 세로 flex 상자여야 하는데 이 화면은 아니다 — 내자 정리만 그 조건을
  * 만족한다.
  *
- * ── 검색은 요약 줄 하나로 한다 ──────────────────────────────────────────
+ * ── 검색 ────────────────────────────────────────────────────────────────
  * 칸별 필터를 두지 않았다. 사람이 찾는 방식이 "WU8042 짜리 그거"이지 "L/N 칸에
- * WU8042"가 아니고, 요약 줄에 이미 여섯이 다 들어 있다. 품명(subject)까지 함께
- * 훑는 것은 그것이 목록에 보이는 값이기 때문이다 — 보이는데 안 걸리면 검색이
- * 고장난 것으로 읽힌다.
+ * WU8042"가 아니고, 요약 줄에 이미 여섯이 다 들어 있다. 거기에 **목록에 보이는**
+ * 두 칸(품명 · 인수번호)을 더해 셋을 훑는다 — 보이는데 안 걸리면 검색이 고장난
+ * 것으로 읽힌다.
+ *
+ * 🔴 **규칙은 여기 없다** — ./quote-list-search.ts 의 `filterQuoteListRows` 다.
+ * 화면 안에 두면 「대문자로 쳐도 걸리는가」를 브라우저 없이 확인할 길이 없다.
+ * 어느 칸을 왜 훑는지, 그리고 인수번호를 요약 줄에 섞지 않은 까닭도 그 파일에
+ * 적혀 있다. 아래 입력 칸의 안내 문구는 **그 함수가 보는 칸을 그대로** 적는다.
  * ============================================================================
  */
 
@@ -304,15 +310,8 @@ export default function QuoteListScreen({
     router.refresh();
   }
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle === "") return rows;
-    return rows.filter(
-      (row) =>
-        row.summaryLine.toLowerCase().includes(needle) ||
-        row.subject.toLowerCase().includes(needle)
-    );
-  }, [rows, query]);
+  // 무엇을 훑는지는 ./quote-list-search.ts 가 정한다(파일 머리말 '검색').
+  const filtered = useMemo(() => filterQuoteListRows(rows, query), [rows, query]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -373,10 +372,14 @@ export default function QuoteListScreen({
       <>
       <label className="flex flex-col gap-1 text-xs">
         <span className="sr-only">견적서 검색</span>
+        {/* 🔴 **훑는 칸을 그대로 적는다**(filterQuoteListRows). 적지 않으면 그 칸으로
+            찾을 수 있다는 것을 아무도 모른다 — 인수번호 검색이 2026-12-14 개선요청으로
+            올라온 까닭이기도 하다. 앞 일곱은 요약 줄의 여섯 + 품명, 맨 뒤가 인수번호다
+            (요약 줄의 순서를 그대로 따르고, 목록에만 보이는 칸을 뒤에 붙인다). */}
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="견적서번호 · 고객사 · 모델명 · L/N · S/N · 신고증상 · 품명"
+          placeholder="견적서번호 · 고객사 · 모델명 · L/N · S/N · 신고증상 · 품명 · 인수번호"
           className="w-full max-w-xl rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900"
         />
       </label>
