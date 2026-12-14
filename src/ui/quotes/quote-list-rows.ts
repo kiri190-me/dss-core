@@ -133,6 +133,34 @@ export type QuoteListItem = {
    * (`PENDING`) · 반려(`REJECTED`) · 올린 적 없음(`NOT_REQUESTED`)도 모두 거짓이다.
    */
   isApprovedForCurrentContent?: boolean;
+  /**
+   * 🔴 **마지막으로 저장된 때**(`quotes.updated_at`) — ISO 8601 글자다. 2026-12-14
+   * 개선요청: 「지금은 발행일자만 관리되고 있는데, 수정시간(저장 기준)으로도 관리가
+   * 되도록 해주고, 오름차순 · 내림차순으로 정렬할 수 있도록 해주세요.」
+   *
+   * 🔴 **선택이다 — 싣지 않은 사이트에서는 수정시간 줄도, 그것으로 줄을 세우는
+   * 손잡이도 그려지지 않는다.** PO/내자의 조회는 아직 이 칸을 채우지 않는다. 필수로
+   * 두면 저쪽 `tsc` 가 그 자리에서 깨지고, 채우기 전까지 그 목록은 지금과 한 글자도
+   * 달라지지 않아야 한다 — 바로 위 `isApprovedForCurrentContent` 와 **같은 결의
+   * 판단이고 같은 모양**이다.
+   *
+   * 🔴 **PO 가 제 조회를 채우는 날에는 같은 이름 · 같은 모양으로 채운다** — 칸 이름은
+   * `updatedAt`, 값은 `quotes.updated_at` 을 `toISOString()` 한 글자다. 이름이나 모양이
+   * 갈라지면 같은 것이 사이트마다 다른 열쇠를 갖게 되고, 그런 어긋남은 두 사이트를
+   * 맞대 보기 전에는 아무도 모른다. 본보기는 A/S 저장소의
+   * `src/lib/db/queries/quotes.ts` 의 `selectQuoteList` 다(휴지통 줄의 `deletedAt` 도
+   * 같은 방식으로 싣는다).
+   *
+   * 🔴 **날짜가 아니라 시각이다**(DB 는 timestamptz). 발행일자(`quoteDate`)는 날짜뿐이라
+   * 글자를 그대로 쪼개 그리지만, 이 값은 **KST 로 접어** 그린다(아래
+   * `formatQuoteListUpdatedAt`). 🔴 **줄을 세우는 데에는 접기 전의 이 값을 쓴다**
+   * (./quote-list-sort.ts) — 접은 글자로 세우면 시간대만큼 어긋난다.
+   *
+   * 🔵 내용이 한 글자도 안 바뀐 저장은 이 칸을 건드리지 않는다(A/S 의
+   * mutations/quotes.ts 는 `UNCHANGED` 일 때 UPDATE 자체를 하지 않는다). 쓰는 분이 말한
+   * 「저장 기준」과 맞는 동작이다.
+   */
+  updatedAt?: string;
 };
 
 /**
@@ -163,4 +191,44 @@ export type DeletedQuoteRow = {
  */
 export function quoteListAmountNote(row: { isExcelOnly: boolean; itemCount: number }): string {
   return row.isExcelOnly ? "수기 공급가액" : `${row.itemCount}품목`;
+}
+
+/** 한국은 서머타임이 없다 — 더하는 값이 늘 +9 시간이라 표도 분기도 필요 없다. */
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/**
+ * 수정시간을 사람이 읽는 글자로 — `YYYY-MM-DD HH:mm`(**KST**).
+ *
+ * 🔴 **보이는 글자일 뿐이다 — 줄을 세우는 데 쓰지 않는다**(./quote-list-sort.ts 가
+ * 접기 전 ISO 값으로 센다). 접은 글자로 세우면 시간대만큼 어긋나고, 그 어긋남은
+ * 하루에 아홉 시간만 드러나 한참 뒤에야 보인다.
+ *
+ * 🔴 **`toLocaleString` 을 쓰지 않는다.** 그것은 브라우저가 설정한 시간대를 따르므로
+ * ① 바깥에서 여는 사람에게 다른 시각이 보이고 ② 서버가 그린 글자(SSR)와 브라우저가
+ * 다시 그린 글자가 달라진다. 우리 쪽 시각은 언제나 KST 하나다.
+ *
+ * 🔴 **A/S 에 같은 식이 한 벌 더 있다** — 그 저장소
+ * `src/components/quotes/quote-attachment-files.ts` 의
+ * `formatQuoteAttachmentUploadedAt`(첨부 칸의 「올린 때」). 그것을 불러 쓰지 않는
+ * 까닭은 바로 위 `quoteListAmountNote` 와 같다: 이 묶음은 가져다 쓰는 사이트의 코드를
+ * 부르지 않는다(부르면 PO/내자에서 빌드가 깨진다). 🔵 **두 벌이 갈라지지 않게 A/S 의
+ * 시험이 둘을 맞대 본다**(components/quotes/quote-list-sort.test.tsx) — 한쪽만 고치면
+ * 그 시험이 깨진다. 종류 이름표 두 벌을 맞춰 보는 quote-kind-labels.test.ts 와 같은
+ * 규율이다.
+ *
+ * 날짜로 읽히지 않는 글자는 **받은 것을 그대로** 돌려준다 — 목록 한 줄에
+ * 「Invalid Date」가 앉는 것보다 낫다(A/S 쪽 함수와 같은 규칙).
+ */
+export function formatQuoteListUpdatedAt(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  const kst = new Date(parsed.getTime() + KST_OFFSET_MS);
+  return (
+    `${kst.getUTCFullYear()}-${pad2(kst.getUTCMonth() + 1)}-${pad2(kst.getUTCDate())} ` +
+    `${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`
+  );
 }

@@ -14,12 +14,21 @@ import {
 import MasterDataTrashRetentionBadge from "../common/master-data-trash-retention-badge";
 import { MASTER_DATA_TRASH_RETENTION_DAYS } from "../common/master-data-trash-retention";
 import {
+  formatQuoteListUpdatedAt,
   quoteKindLabels,
   quoteListAmountNote,
   type DeletedQuoteRow,
   type QuoteListItem,
 } from "./quote-list-rows";
 import { filterQuoteListRows } from "./quote-list-search";
+import {
+  DEFAULT_QUOTE_LIST_SORT,
+  hasQuoteListUpdatedAt,
+  nextQuoteListSort,
+  sortQuoteListRows,
+  type QuoteListSortColumn,
+  type QuoteListSortState,
+} from "./quote-list-sort";
 
 /**
  * ============================================================================
@@ -104,6 +113,22 @@ import { filterQuoteListRows } from "./quote-list-search";
  * 화면 안에 두면 「대문자로 쳐도 걸리는가」를 브라우저 없이 확인할 길이 없다.
  * 어느 칸을 왜 훑는지, 그리고 인수번호를 요약 줄에 섞지 않은 까닭도 그 파일에
  * 적혀 있다. 아래 입력 칸의 안내 문구는 **그 함수가 보는 칸을 그대로** 적는다.
+ *
+ * ── 줄 세우기 (2026-12-14 개선요청) ─────────────────────────────────────
+ * 🔴 **날짜 둘에만** 손잡이가 붙는다 — 표 첫 칸 머리글의 「발행일자」(위) ·
+ * 「수정시간」(아래). 한 머리글 칸에 두 줄을 포갠 것은 **칸을 늘리지 않기 위해서**다
+ * (쓰는 분 결정 — 지금 여섯 칸이고 폰에서도 본다). 견적서 · 품명 · 인수번호 ·
+ * 공급가는 지금처럼 누를 수 없는 글자다.
+ *
+ * 🔴 **규칙은 여기 없다** — ./quote-list-sort.ts 다(검색과 같은 자리, 같은 까닭).
+ * 기본값이 왜 서버 차례와 한 줄도 다르지 않은지, 수정시간이 없는 줄(PO/내자)을 어떻게
+ * 다루는지가 그 파일에 적혀 있다. 여기 있는 것은 **지금 어느 차례인가**라는 상태와
+ * 누를 자리뿐이다.
+ *
+ * ⚠️ **카드에는 손잡이가 없다.** 카드 쪽에는 머리글이라는 자리 자체가 없어서다
+ * (A/S 의 수리 건 목록도 카드에서는 세우지 못한다 — RepairCaseCardList). 수정시간
+ * **값**은 카드에도 선다 — 표에만 그리면 폰에서 보이지 않는다. 폰에서 차례를 바꾸려면
+ * ResponsiveList 의 [표] 로 바꿔 보면 된다.
  * ============================================================================
  */
 
@@ -217,6 +242,12 @@ export default function QuoteListScreen({
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
+  /**
+   * 지금 어느 차례로 서 있는가(2026-12-14). 처음 값은 **서버가 세워 준 차례와 같은
+   * 뜻**이라 화면을 열었을 때 한 줄도 움직이지 않는다(./quote-list-sort.ts 의
+   * DEFAULT_QUOTE_LIST_SORT 머리말).
+   */
+  const [sort, setSort] = useState<QuoteListSortState>(DEFAULT_QUOTE_LIST_SORT);
   const [tab, setTab] = useState<"active" | "trash">("active");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
@@ -313,6 +344,24 @@ export default function QuoteListScreen({
   // 무엇을 훑는지는 ./quote-list-search.ts 가 정한다(파일 머리말 '검색').
   const filtered = useMemo(() => filterQuoteListRows(rows, query), [rows, query]);
 
+  /**
+   * 🔴 **거른 뒤에 세운다.** 차례는 이 화면이 그리는 줄에 대한 것이고, 검색이
+   * 거르는 일은 받은 차례를 그대로 지키기 때문이다(filterQuoteListRows 의 그 주석) —
+   * 어느 쪽을 먼저 해도 결과가 같지만, 세우는 일을 **보이는 줄에만** 시키는 쪽이 싸다.
+   */
+  const sorted = useMemo(() => sortQuoteListRows(filtered, sort), [filtered, sort]);
+
+  /**
+   * 수정시간 손잡이를 그릴지. 🔴 **거르기 전의 전체**(rows)로 본다 — 검색 결과에 값
+   * 가진 줄이 어쩌다 하나도 없다고 해서 머리글의 손잡이가 사라졌다 나타났다 하면,
+   * 그건 사람이 보기에 고장이다.
+   */
+  const canSortByUpdatedAt = useMemo(() => hasQuoteListUpdatedAt(rows), [rows]);
+
+  function handleSortChange(column: QuoteListSortColumn) {
+    setSort((prev) => nextQuoteListSort(prev, column));
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-4">
@@ -403,7 +452,10 @@ export default function QuoteListScreen({
           measureKey={[filtered.length, canEdit]}
           table={
             <QuoteTable
-              rows={filtered}
+              rows={sorted}
+              sort={sort}
+              onSortChange={handleSortChange}
+              canSortByUpdatedAt={canSortByUpdatedAt}
               rowHref={rowHref}
               intakeHref={intakeHref}
               canDelete={canDelete}
@@ -415,7 +467,7 @@ export default function QuoteListScreen({
           }
           cards={
             <QuoteCardList
-              rows={filtered}
+              rows={sorted}
               rowHref={rowHref}
               intakeHref={intakeHref}
               canDelete={canDelete}
@@ -593,8 +645,98 @@ type RowLinkProps = {
   intakeHref?: (row: QuoteListItem) => string | null;
 };
 
+/**
+ * 표 머리글의 손잡이 — 🔴 **표만 받는다.** 카드에는 머리글이 없다(파일 머리말의
+ * '줄 세우기').
+ */
+type TableSortProps = {
+  sort: QuoteListSortState;
+  onSortChange: (column: QuoteListSortColumn) => void;
+  /** 수정시간 손잡이를 그릴지 — 그 값을 싣는 사이트에서만 선다(./quote-list-sort.ts). */
+  canSortByUpdatedAt: boolean;
+};
+
+/** 지금 세워져 있는 칸에만 ▲(오름) · ▼(내림)이 붙는다. 나머지 칸은 빈 글자다. */
+function sortIndicator(sort: QuoteListSortState, column: QuoteListSortColumn): string {
+  if (sort.column !== column) return "";
+  return sort.direction === "asc" ? "▲" : "▼";
+}
+
+/**
+ * 한 머리글 칸에 포갠 두 손잡이 가운데 **위**(발행일자).
+ *
+ * 🔴 모양은 A/S 수리 건 목록의 `PrimarySortButton` 을 그대로 옮겼다
+ * (components/repair-cases/RepairCaseTable.tsx) — 그 표의 「인수번호 / 인수일」이 바로
+ * 이 생김새다. 색을 손에 쥐지 않고(hover 만 적는다) 물려받는 것도 그대로다: 이 표의
+ * 머리글은 `text-xs text-zinc-500`, 저 표는 `text-zinc-600` 이라 글자색을 여기서
+ * 적으면 둘 중 한 화면의 머리글이 이웃 칸과 달라진다.
+ */
+function PrimarySortButton({
+  column,
+  label,
+  sort,
+  onSortChange,
+}: {
+  column: QuoteListSortColumn;
+  label: string;
+} & Pick<TableSortProps, "sort" | "onSortChange">) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSortChange(column)}
+      className="flex items-center gap-1 whitespace-nowrap hover:text-zinc-900 dark:hover:text-zinc-50"
+    >
+      {label}
+      <span className="text-[10px]">{sortIndicator(sort, column)}</span>
+    </button>
+  );
+}
+
+/**
+ * 포갠 두 손잡이 가운데 **아래**(수정시간) — 위보다 작고 흐리다.
+ *
+ * 🔴 이것도 A/S 수리 건 목록의 `SecondarySortButton` 그대로다. 머리글의 가벼운 쪽이
+ * 몸통의 둘째 줄과 짝을 이뤄야 어느 줄이 어느 머리글의 것인지 눈으로 이어진다 —
+ * 아래 몸통의 수정시간 줄도 같은 까닭으로 한 단 흐리다.
+ */
+function SecondarySortButton({
+  column,
+  label,
+  sort,
+  onSortChange,
+}: {
+  column: QuoteListSortColumn;
+  label: string;
+} & Pick<TableSortProps, "sort" | "onSortChange">) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSortChange(column)}
+      className="flex items-center gap-1 whitespace-nowrap text-[11px] font-normal text-zinc-400 hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+    >
+      {label}
+      <span className="text-[9px]">{sortIndicator(sort, column)}</span>
+    </button>
+  );
+}
+
+/**
+ * 줄의 **수정시간** — 값을 싣지 않은 사이트(PO/내자)에서는 아무것도 그리지 않는다.
+ *
+ * 🔴 표와 카드가 이 한 조각을 함께 쓴다. 두 곳이 각자 글자를 만들면 창 폭에 따라
+ * (ResponsiveList 가 재서 고른다) **같은 견적서의 수정시간이 다르게** 보이는 날이 온다
+ * — 요약 줄(SummaryLine)을 한 조각으로 둔 것과 같은 까닭이다.
+ */
+function UpdatedAtText({ row, className }: { row: QuoteListItem; className?: string }) {
+  if (row.updatedAt === undefined) return null;
+  return <span className={className}>{formatQuoteListUpdatedAt(row.updatedAt)}</span>;
+}
+
 function QuoteTable({
   rows,
+  sort,
+  onSortChange,
+  canSortByUpdatedAt,
   rowHref,
   intakeHref,
   canDelete,
@@ -602,12 +744,22 @@ function QuoteTable({
   onDelete,
   renderFileBadges,
   renderRowActions,
-}: RowLinkProps & RowActionProps & RowSlotProps) {
+}: RowLinkProps & RowActionProps & RowSlotProps & TableSortProps) {
   return (
     <table className="w-full min-w-[56rem] border-collapse text-sm">
       <thead className="bg-zinc-50 text-left text-xs text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
         <tr>
-          <th className="px-3 py-2 font-medium">발행일자</th>
+          <th className="px-3 py-2 font-medium">
+            {/* 🔴 한 칸에 포갠 두 손잡이 — 발행일자(위) · 수정시간(아래). 칸을 늘리지
+                않는다(파일 머리말의 '줄 세우기'). 수정시간은 그 값을 싣는 사이트에서만
+                선다 — 없는 목록에 아무 일도 하지 않는 단추를 세우지 않는다. */}
+            <div className="flex flex-col gap-0.5">
+              <PrimarySortButton column="quoteDate" label="발행일자" sort={sort} onSortChange={onSortChange} />
+              {canSortByUpdatedAt && (
+                <SecondarySortButton column="updatedAt" label="수정시간" sort={sort} onSortChange={onSortChange} />
+              )}
+            </div>
+          </th>
           <th className="px-3 py-2 font-medium">견적서</th>
           <th className="px-3 py-2 font-medium">품명</th>
           <th className="px-3 py-2 font-medium">인수번호</th>
@@ -621,8 +773,13 @@ function QuoteTable({
             key={row.id}
             className="border-t border-zinc-200 align-top dark:border-zinc-800"
           >
+            {/* 발행일자(위) + 수정시간(아래). 머리글의 두 손잡이와 같은 차례 · 같은
+                무게다 — 위는 그대로, 아래는 한 단 흐리고 작다. */}
             <td className="whitespace-nowrap px-3 py-2 text-zinc-500 dark:text-zinc-400">
-              {formatDate(row.quoteDate)}
+              <div className="flex flex-col gap-0.5">
+                <span>{formatDate(row.quoteDate)}</span>
+                <UpdatedAtText row={row} className="text-xs text-zinc-400 dark:text-zinc-500" />
+              </div>
             </td>
             <td className="px-3 py-2">
               <span className="flex flex-wrap items-center gap-1.5">
@@ -688,6 +845,18 @@ function QuoteCardList({
               <dt>발행일자</dt>
               <dd className="text-zinc-700 dark:text-zinc-300">{formatDate(row.quoteDate)}</dd>
             </div>
+            {/* 🔴 **표와 같은 값을 카드에도 적는다**(2026-12-14) — 표에만 그리면 폰에서
+                수정시간이 보이지 않는다. 글자를 만드는 조각도 표와 같은 하나다.
+                값을 싣지 않은 사이트에서는 이 칸이 통째로 안 그려진다 — 이름표만 서고
+                값이 비는 것보다 낫다. */}
+            {row.updatedAt !== undefined && (
+              <div className="flex gap-1">
+                <dt>수정시간</dt>
+                <dd className="text-zinc-700 dark:text-zinc-300">
+                  <UpdatedAtText row={row} />
+                </dd>
+              </div>
+            )}
             <div className="flex gap-1">
               <dt>인수번호</dt>
               <dd className="text-zinc-700 dark:text-zinc-300">
