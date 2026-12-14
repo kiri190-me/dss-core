@@ -31,12 +31,13 @@ import { users } from "./users";
  * 링크를 심는 것도, 현황을 내보내는 것도 전부 이쪽이 먼저 거는 연결이다.
  * 그래서 밖이 통째로 털려도 공격자는 사내망 문 앞까지 오지 못한다.
  *
- * ── 이 파일의 표 넷 ─────────────────────────────────────────────────────
+ * ── 이 파일의 표 다섯 ───────────────────────────────────────────────────
  *
- *  customer_repair_links         고객사별 비밀 주소. **주인은 이쪽이다**
- *  customer_repair_requests      밖에서 당겨온 의뢰(아직 접수가 아니다)
- *  customer_status_options       고객에게 보여줄 상태 목록(관리자 관리)
- *  repair_case_customer_status   접수 한 건의 고객 안내 상태 + 비고
+ *  customer_repair_links           고객사별 비밀 주소. **주인은 이쪽이다**
+ *  customer_repair_requests        밖에서 당겨온 의뢰(아직 접수가 아니다)
+ *  customer_status_options         고객에게 보여줄 상태 목록(관리자 관리)
+ *  repair_case_customer_status     접수 한 건의 고객 안내 상태 + 비고
+ *  customer_portal_form_settings   **고객사 양식마다**의 켬/끔(2026-12-14)
  * ============================================================================
  */
 
@@ -427,6 +428,87 @@ export const repairCaseCustomerStatus = pgTable(
   (table) => [
     // 접수 한 건에 하나뿐이다.
     uniqueIndex("repair_case_customer_status_case_unique").on(table.repairCaseId),
+  ]
+);
+
+/**
+ * 고객사 **양식마다**의 켬/끔 — 지금은 「사내 목표 완료일을 비고에 함께 내보내는가」
+ * 하나다 (쓰는 분 요청 2026-12-14: 「고객 안내 현황 창에서 양식별로 목표완료일을
+ * 넣을지 뺄지 선택할 수 있었으면 좋겠어」).
+ *
+ * ■ 🔴 양식에는 DB 행이 없다 — 그래서 이 표가 생겼다
+ *
+ * 양식(`ICD` · `INVENIA` · `JUSUNG`)은 **코드 상수**다
+ * (src/lib/domain/customer-portal-forms.ts 의 `CUSTOMER_PORTAL_FORMS`). 열 구성은
+ * 그 회사와 합의한 양식이라 코드에 있어야 시험이 붙는데, **사람이 화면에서 켜고
+ * 끄는 값**은 코드에 둘 수 없다. 그래서 「목록은 코드에, 값만 DB 에」를 그대로
+ * 따른다 — 이 표가 그 «값» 쪽이다.
+ *
+ * ■ 🔴 양식 id 는 **유일 색인**이고, 기본키는 따로 둔 uuid 다
+ *
+ * 양식 id 하나로 행이 정해지므로 그 글자를 그대로 기본키로 삼고 싶지만, 🔴 그러면
+ * **감사 로그가 이 행을 가리키지 못한다** — `audit_logs.target_record_id` 가
+ * `uuid NOT NULL` 이다(실측 2026-12-14). 글자를 넣으면 **타입은 `string` 이라
+ * tsc 가 통과시키고 저장할 때 DB 가 거절한다** — 끄는 순간에야 터지는 모양이다.
+ * 그래서 이 저장소의 같은 꼴(`ui_text_overrides` · `badge_visibility_settings`)을
+ * 따른다: **uuid 기본키 + 업무 열쇠에 유일 색인.**
+ *
+ * 🔴 **여기에 들어갈 수 있는 글자를 check 로 묶지 않는다** — 양식 목록은 코드가
+ * 갖고(그 파일의 resolvePortalFormForCustomer 주석), DB 에 한 벌 더 적으면 양식을
+ * 더할 때마다 마이그레이션이 하나씩 는다. 등록부에 없는 글자의 행은 아무도 읽지
+ * 않는다.
+ *
+ * ■ 🔴 **행이 없어도 돌아간다 — 없으면 「켬」이다**
+ *
+ * 설치 직후에는 한 행도 없고, 코드에 양식을 하나 더해도 그 양식의 행은 없다.
+ * 그때 「꺼짐」으로 읽히면 **아무 오류 없이 날짜가 안 나가기** 시작한다. 그래서
+ * 마이그레이션에서 세 행을 미리 넣지 **않고**, 읽는 길 한 곳이
+ * 「없으면 켬」을 책임진다 — src/lib/domain/customer-portal-form-settings.ts 의
+ * `resolvePortalFormSettings`. 미리 넣어 두면 그 기본값이 실제로는 한 번도 안
+ * 쓰여서, 양식이 늘어난 날 처음 돌다가 틀린다.
+ *
+ * ■ 지금 칸이 하나뿐이라도 표로 둔다
+ *
+ * 「양식마다의 설정」이라는 축이 생긴 것이고, 다음 설정은 칸 하나를 더하는 일이
+ * 된다. 칸마다 표를 만들면 같은 축이 표 여럿으로 흩어진다.
+ */
+export const customerPortalFormSettings = pgTable(
+  "customer_portal_form_settings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+
+    /** `CUSTOMER_PORTAL_FORMS` 의 양식 id — `ICD` · `INVENIA` · `JUSUNG`. */
+    formId: text("form_id").notNull(),
+
+    /**
+     * 이 양식의 비고 칸에 **사내 목표 완료일**을 함께 내보내는가.
+     *
+     * 🔴 끄면 그 양식의 **모든 줄**에서 화면 미리보기도, 고객사 엑셀의 그 줄도 함께
+     * 사라진다 — 둘이 같이 움직여야 한다(「화면 표와 고객사 엑셀이 같은 글자」,
+     * 2026-11-26 결정). 판정은 domain/customer-portal-target-date-note.ts 한 곳이다.
+     *
+     * 🔴 **DB 의 비고(`repair_case_customer_status.note`)는 켜든 끄든 한 글자도 안
+     * 바뀐다.** 이 칸이 바꾸는 것은 «내보낼 때 합치는가»뿐이다.
+     *
+     * 기본값이 `true` 인 까닭은 위 머리말과 같다 — 이 기능은 2026-12-14 에 세 양식
+     * 모두에 켜진 채로 들어갔고, 행이 없는 상태가 곧 그때와 같은 상태여야 한다.
+     */
+    showsInternalTargetDate: boolean("shows_internal_target_date")
+      .notNull()
+      .default(true),
+
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * 누가 마지막으로 바꿨나. 🔴 `on delete restrict` 는 이 파일의 다른 표 넷과 같은
+     * 관례다 — 설정을 바꾼 사람을 지우면서 「누가 껐는지」가 조용히 사라지면, 고객사
+     * 파일에서 날짜가 빠진 까닭을 되짚을 길이 없다.
+     */
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "restrict" }),
+  },
+  // 🔴 양식 하나에 행 하나다. 둘이면 어느 쪽이 켬인지 읽는 쪽이 정해야 하고,
+  //    그 판단이 생기는 순간 「껐는데 안 꺼지는」 양식이 생긴다.
+  (table) => [
+    uniqueIndex("customer_portal_form_settings_form_id_unique").on(table.formId),
   ]
 );
 
