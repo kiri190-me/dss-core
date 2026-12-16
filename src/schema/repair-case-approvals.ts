@@ -274,6 +274,28 @@ export const repairCaseApprovals = pgTable(
     repairCaseVersionAtRequest: integer(
       "repair_case_version_at_request"
     ).notNull(),
+    /**
+     * 이 승인이 **실제로 쓰인 순간**(2026-12-16). 쓰이기 전까지는 NULL 이다.
+     *
+     * 🔴 **까닭은 위 `repair_case_version_at_request` 가 두 일을 겸하고 있었기
+     * 때문이다.** 그 칸 하나로 ① 「승인을 두 번 쓰지 못하게」와 ② 「승인 뒤에 건
+     * 내용이 바뀌면 다시 받게」를 **둘 다** 지키고 있었다. ①이 성립한 것은
+     * 전이(transitionWorkflow)가 늘 `repair_cases.version` 을 올려서 같은 승인이
+     * 곧바로 STALE 로 읽혔기 때문이고, 그것은 **곁다리 효과**였다.
+     *
+     * 🔴 그래서 **작업 단계가 바뀌었다는 이유만으로도** 승인이 무효가 됐다.
+     * 승인을 요청해 두고 기다리는 사이 작업자가 단계를 진행하면, 결재자가 승인한
+     * 바로 그 순간 이미 무효였다(2026-12-16 사용자 지적).
+     *
+     * 🔵 이 칸이 ①을 **혼자** 맡는다. 그래서 version 쪽은 ②만 보게 되고,
+     * 「단계가 움직인 것」과 「내자에서 날짜가 따라 들어온 것」은 version 을 올리되
+     * **안 쓰인 승인 행의 version 도 함께 올려** 승인을 살려 둘 수 있다
+     * (mutations/approval-version-follow.ts).
+     *
+     * 🔴 **기타건(domestic) 결재는 이 칸을 쓰지 않는다** — 그쪽 전이는 소비를
+     * 찍지 않으므로 언제나 NULL 이고, 동작이 한 글자도 안 바뀐다.
+     */
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -358,6 +380,19 @@ export const repairCaseApprovals = pgTable(
         OR
         (status = 'REJECTED' AND decided_by_user_id IS NOT NULL AND decided_at IS NOT NULL AND decision_reason IS NOT NULL)
       `
+    ),
+    // 🔴 **안 난 승인은 쓸 수 없다** (2026-12-16). 소비 표시는 전이가 그 승인을
+    // 실제로 썼을 때만 찍히므로, 대기 중(REQUESTED)이나 반려(REJECTED)된 행에
+    // 찍히는 길은 코드에 없다 — 이 CHECK 는 그 길이 생기는 날을 위한 DB 쪽
+    // 방어선이다.
+    //
+    // 🔵 **enum 리터럴을 그냥 쓴다** — 위 decision_metadata 와 같은 꼴이고,
+    // 'APPROVED' 는 이 판에서 더하는 값이 아니라 **처음부터 있던 값**이라
+    // 바로 위 delegation CHECK 가 `::text` 를 써야 했던 사정(갓 더한 enum 값)에
+    // 걸리지 않는다.
+    check(
+      "repair_case_approvals_consumed_only_when_approved",
+      sql`consumed_at IS NULL OR status = 'APPROVED'`
     ),
     // 🔴 **이름 그대로 「최종 출하 승인에만」이다** — 2026-11-06 에 글자가 늘어난 것은
     // 뜻이 넓어져서가 아니라, **최종 출하 승인이 둘이 됐기 때문**이다(접수 건의 것과
